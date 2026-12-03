@@ -2,22 +2,25 @@
 
 > A comprehensive knowledge base and builder skill for setting up, configuring, optimizing, and managing Minecraft servers. Covers every major server type, modpack platform, deployment method, and production-hardening technique.
 
-**Current for Minecraft 26.x / 1.21.x (May 2026)**
+**v2.2, verified on Minecraft 26.3 (Dec 2026)**: live-version script, checksum-verified downloads, tested RCON + hot/restic backup scripts, 26.x upgrade playbook, plugin compat matrix for 26.3, voice-chat/UDP port proofs, schematic installs (FAWE), datapack custom items, region renderer.
+
+**Live snapshot (2026-12-03):** Java 26.3 release (26.4-rc-1 pre-release) · Paper 26.3 #273 · Folia 26.3 #30 (**STABLE** since 2026-11-15) · Purpur 26.3 #2661 · Velocity 4.3.1 · Fabric loader 0.20.1 · NeoForge 26.3.0.119 · Forge 66.1.9 · **Java 25 required** for 26.x. Run `scripts/mc.py versions` for today's numbers.
 
 ---
 
 ## 🚀 Install
 
 ```bash
-hermes skills install https://raw.githubusercontent.com/Eplisium/minecraft-server-builder/main/SKILL.md
+# Full skill (SKILL.md + references/ + scripts/ + templates/)
+hermes skills install Eplisium/hermes-skills/skills/gaming/minecraft-server-builder
+
+# Or tap the whole collection
+hermes skills tap add Eplisium/hermes-skills
 ```
 
-Or from the Hermes Skills Hub:
-```bash
-hermes skills search "minecraft"
-hermes skills inspect minecraft-server-builder
-hermes skills install minecraft-server-builder
-```
+> This repo is a standalone mirror of `skills/gaming/minecraft-server-builder` in
+> [Eplisium/hermes-skills](https://github.com/Eplisium/hermes-skills), which is where changes land first.
+> You can also clone this repo straight into `~/.hermes/skills/gaming/minecraft-server-builder`.
 
 ---
 
@@ -27,9 +30,10 @@ hermes skills install minecraft-server-builder
 
 | Type | Servers |
 |------|---------|
-| **Plugin-based** | Paper, Purpur, Pufferfish, Leaves, Folia, Spigot |
-| **Mod-based** | NeoForge, Forge, Fabric |
-| **Proxy** | Velocity, BungeeCord, Waterfall |
+| **Plugin-based** | Paper (default), Purpur, Folia |
+| **Mod-based** | NeoForge, Forge (still maintained on 26.x), Fabric |
+| **Proxy** | Velocity (modern forwarding) |
+| **Retired / not recommended** | Spigot/CraftBukkit, BungeeCord/Waterfall (EOL), Pufferfish/Leaves (lag Paper), Starlight/Phosphor, hybrids for client work |
 
 ### 📦 Modpack Platforms
 
@@ -51,7 +55,7 @@ hermes skills install minecraft-server-builder
 ### 🚀 Performance Tuning
 
 - **Aikar's Flags** — G1GC JVM tuning (copy-paste ready)
-- **ZGC** — Java 21+ low-latency garbage collection for 16GB+ heaps
+- **ZGC**: low-latency GC for very large heaps (generational-only on JDK 24+, so no `ZGenerational` flag)
 - **RAM Allocation Guide** — table by player count and server type
 - **View Distance vs Simulation Distance** — explained with recommended configs
 - **Entity Activation Range** — per-entity-type tuning
@@ -101,10 +105,10 @@ hermes skills install minecraft-server-builder
 | Use Case | Recommendation |
 |----------|---------------|
 | Vanilla SMP with friends | **Paper** |
-| Modded content (Create, Mekanism) | **NeoForge** (1.20.2+) or **Forge** (≤1.20.1) |
-| Lightweight modded (optimization) | **Fabric** + Lithium/Phosphor |
+| Modded content (Create, Mekanism) | **NeoForge** (Forge is still maintained too; use whichever the pack targets) |
+| Lightweight modded (optimization) | **Fabric** + Lithium/FerriteCore/C2ME |
 | Large public server (50+ players) | **Paper** or **Purpur** |
-| Massive server (200+ players) | **Folia** (regionized multithreading) |
+| Massive server (200+ players) | **Folia** (regionized multithreading; STABLE on 26.3, plugins must declare `folia-supported`) |
 | Network of servers | **Velocity** proxy + Paper backends |
 | Creative/building server | **Paper** + **FAWE** |
 | Docker deployment | **itzg/minecraft-server** |
@@ -115,15 +119,34 @@ hermes skills install minecraft-server-builder
 
 ```
 minecraft-server-builder/
-├── SKILL.md          # Main skill file (680+ lines)
-└── README.md         # This file
+├── SKILL.md                          # Workflow hub: decisions, setup, config, troubleshooting, pitfalls
+├── README.md                         # This file
+├── scripts/
+│   ├── mc.py                         # live versions, verified downloads, plugin compat, stdlib RCON client
+│   ├── backup.sh                     # hot backup via RCON (save-off/flush/archive/save-on), zstd, restic mode
+│   ├── config-defaults.py            # dump real defaults from generated Paper/Spigot YAML
+│   ├── render_region.py              # isometric PNG + block census of a box from 26.x region files
+│   ├── svcping.py / svcsustain.py    # prove a Simple Voice Chat UDP port end to end
+│   └── elytra-preview.html / -shot.mjs  # client-free 3D preview of custom elytra textures
+├── templates/
+│   └── external-port-probe.yml       # GitHub Actions outside-the-LAN TCP + UDP port check
+└── references/
+    ├── api-endpoints.md              # PaperMC Fill v3, Purpur, Mojang, Fabric, NeoForge, Forge, Modrinth, Hangar
+    ├── plugin-compat-26.3.md         # plugin/mod support matrix for 26.3 (+ runtime-verified list)
+    ├── paper-1.21.11-plugin-matrix.md
+    ├── upgrade-to-26x.md             # 1.21.x -> 26.x playbook
+    ├── performance-tuning.md         # annotated Paper/Spigot/Bukkit tuning + spike investigation
+    ├── ops-templates.md              # systemd, backups, firewall
+    ├── dedicated-hosting.md          # sizing, live stock/price checks, provider survey
+    ├── datapack-custom-items-26x.md  # 26.x loot/item_modifier format, custom elytra skins
+    └── resource-world-setup.md       # boosted-ore mining world with weekly reset
 ```
 
 ---
 
 ## 🏷️ Tags
 
-`minecraft` `gaming` `server` `paper` `fabric` `forge` `neoforge` `purpur` `docker` `modpack` `performance` `security` `networking`
+`minecraft` `gaming` `server` `paper` `folia` `velocity` `fabric` `forge` `neoforge` `purpur` `docker` `modpack` `performance` `security` `networking`
 
 ---
 

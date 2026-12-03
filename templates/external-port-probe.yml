@@ -1,0 +1,28 @@
+# Outside-the-LAN reachability probe (a GitHub-hosted runner is a real internet vantage point; LAN tests of the public IP
+# depend on router hairpin NAT and prove nothing about the forward).
+# Use: clone any private repo of the user, `git checkout -b ci/port-probe`, copy this to .github/workflows/port-probe.yml and
+# ../scripts/svcping.py to probe/svcping.py, set HOST, `git add -f` both, push. Read the result with
+#   gh run list -R <owner/repo> -b ci/port-probe -L 1 --json databaseId,status,conclusion
+#   gh run view <id> -R <owner/repo> --log | grep -E 'TCP-|UDP-|PONG|timeout'
+# After the user fixes the forward: `gh run rerun <id> -R <owner/repo>` (then `--attempt 2` on view).
+# Finally delete the branch: git push origin --delete ci/port-probe
+name: port-probe
+on:
+  push:
+    branches: [ci/port-probe]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      HOST: mc.example.com
+    steps:
+      - uses: actions/checkout@v4
+      - name: TCP 25565 (control - if this fails the host/DNS is wrong, not the UDP forward)
+        run: timeout 8 bash -c "</dev/tcp/$HOST/25565" && echo "TCP-25565-OPEN" || echo "TCP-25565-CLOSED"
+      - name: Simple Voice Chat ping UDP 24454
+        run: python3 probe/svcping.py "$HOST" 24454 5 && echo "UDP-24454-PONG" || echo "UDP-24454-NO-PONG"
+      # Voice reconnect loops: also copy ../scripts/svcsustain.py to probe/. Don't push while the server is restarting
+      # (the missed pings then read as a network fault).
+      - name: SVC sustained 60 pings, same socket
+        run: python3 probe/svcsustain.py "$(getent hosts $HOST | awk '{print $1}')" 60

@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Elytra/wings texture preview without a Minecraft client (three.js port of 26.3 ModelPart.Cube + ElytraModel).
+     Serve a dir holding this file, three.module.js + three.core.js (three/build), steve.png (client jar
+     assets/minecraft/textures/entity/player/wide/steve.png) and the wing PNGs, e.g. `python3 -m http.server 8791`.
+     Open preview.html?tex=<wings.png>&view=back|three|side|front|glide ; document.title becomes 'ready' when drawn.
+     ALWAYS render the vanilla elytra texture as a control row first: if it doesn't look like in-game elytra, the
+     renderer (not your texture) is wrong. Screenshot loop: elytra-preview-shot.mjs. -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#1d2230}canvas{display:block}</style></head>
+<body><script type="module">
+import * as THREE from './three.module.js';
+const P = new URLSearchParams(location.search);
+const wingTex = P.get('tex');
+const view = P.get('view') || 'back';
+const W = 600, H = 700;
+const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+renderer.setSize(W, H);
+renderer.setClearColor(0x2a3146);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(2, 4, 5); scene.add(sun);
+const sun2 = new THREE.DirectionalLight(0xffffff, 0.6); sun2.position.set(-3, 2, -4); scene.add(sun2);
+const loader = new THREE.TextureLoader();
+function tex(url) { const t = loader.load(url, () => draw()); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.colorSpace = THREE.SRGBColorSpace; return t; }
+
+// Minecraft ModelPart.Cube: same vertices, UVs and face order as the 26.3 client.
+function cube(u, v, x, y, z, w, h, d, grow, mirror, tw, th, map) {
+  let x0 = x - grow, y0 = y - grow, z0 = z - grow, x1 = x + w + grow, y1 = y + h + grow, z1 = z + d + grow;
+  if (mirror) { const t = x1; x1 = x0; x0 = t; }
+  const t0 = [x0, y0, z0], t1 = [x1, y0, z0], t2 = [x1, y1, z0], t3 = [x0, y1, z0];
+  const l0 = [x0, y0, z1], l1 = [x1, y0, z1], l2 = [x1, y1, z1], l3 = [x0, y1, z1];
+  const U0 = u, U1 = u + d, U2 = u + d + w, U22 = u + d + w + w, U3 = u + d + w + d, U4 = u + d + w + d + w;
+  const V0 = v, V1 = v + d, V2 = v + d + h;
+  const faces = [
+    [[l1, l0, t0, t1], U1, V0, U2, V1], [[t2, t3, l3, l2], U2, V1, U22, V0], [[t0, l0, l3, t3], U0, V1, U1, V2],
+    [[t1, t0, t3, t2], U1, V1, U2, V2], [[l1, t1, t2, l2], U2, V1, U3, V2], [[l0, l1, l2, l3], U3, V1, U4, V2]];
+  const pos = [], uv = [], idx = [];
+  for (const [vs, a, b, c, dd] of faces) {
+    let verts = [[vs[0], c, b], [vs[1], a, b], [vs[2], a, dd], [vs[3], c, dd]];
+    if (mirror) verts = verts.reverse();
+    const base = pos.length / 3;
+    for (const [p, uu, vv] of verts) { pos.push(...p); uv.push(uu / tw, 1 - vv / th); }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return new THREE.Mesh(g, new THREE.MeshLambertMaterial({map, side: THREE.DoubleSide, alphaTest: 0.1, transparent: false}));
+}
+function part(px, py, pz, rx, ry, rz, mesh) {
+  const g = new THREE.Group(); g.position.set(px, py, pz); g.rotation.set(rx, ry, rz, 'ZYX'); g.add(mesh); return g;
+}
+const steve = tex('steve.png');
+const wings = tex(wingTex);
+const model = new THREE.Group();
+model.add(part(0, 0, 0, 0, 0, 0, cube(0, 0, -4, -8, -4, 8, 8, 8, 0, false, 64, 64, steve)));
+model.add(part(0, 0, 0, 0, 0, 0, cube(16, 16, -4, 0, -2, 8, 12, 4, 0, false, 64, 64, steve)));
+const glide = view === 'glide';
+model.add(part(-5, 2, 0, 0, 0, glide ? 0.12 : 0, cube(40, 16, -3, -2, -2, 4, 12, 4, 0, false, 64, 64, steve)));
+model.add(part(5, 2, 0, 0, 0, glide ? -0.12 : 0, cube(32, 48, -1, -2, -2, 4, 12, 4, 0, false, 64, 64, steve)));
+model.add(part(-1.9, 12, 0, 0, 0, 0, cube(0, 16, -2, 0, -2, 4, 12, 4, 0, false, 64, 64, steve)));
+model.add(part(1.9, 12, 0, 0, 0, 0, cube(16, 48, -2, 0, -2, 4, 12, 4, 0, false, 64, 64, steve)));
+// ElytraModel: standing xRot pi/12 zRot -pi/12; fall flying at speed xRot pi/9 zRot -pi/2
+const ex = glide ? Math.PI / 9 : Math.PI / 12, ez = glide ? -Math.PI / 2 : -Math.PI / 12;
+const elytra = new THREE.Group(); elytra.position.set(0, 0, 2);
+elytra.add(part(5, 0, 0, ex, 0, ez, cube(22, 0, -10, 0, 0, 10, 20, 2, 1, false, 64, 32, wings)));
+elytra.add(part(-5, 0, 0, ex, 0, -ez, cube(22, 0, 0, 0, 0, 10, 20, 2, 1, true, 64, 32, wings)));
+model.add(elytra);
+const root = new THREE.Group(); root.scale.set(-1, -1, 1); root.add(model);   // LivingEntityRenderer scale(-1,-1,1)
+const world = new THREE.Group(); world.add(root); scene.add(world);
+const cam = new THREE.PerspectiveCamera(30, W / H, 1, 1000);
+if (view === 'back') { cam.position.set(0, 4, 78); cam.lookAt(0, -2, 0); }
+else if (view === 'three') { cam.position.set(46, 14, 58); cam.lookAt(0, -2, 0); }
+else if (view === 'side') { cam.position.set(78, 2, 6); cam.lookAt(0, -2, 0); }
+else if (view === 'front') { cam.position.set(10, 6, -78); cam.lookAt(0, -2, 0); }
+else if (glide) { world.rotation.x = -Math.PI / 2 * 0.85; cam.position.set(0, 60, 62); cam.lookAt(0, 0, 0); }
+function draw() { renderer.render(scene, cam); document.title = 'ready'; }
+draw();
+setTimeout(draw, 300);
+</script></body></html>

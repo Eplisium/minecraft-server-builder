@@ -1,684 +1,493 @@
 ---
 name: minecraft-server-builder
-description: "Comprehensive Minecraft server builder and knowledge base — covers all server types (Vanilla, Paper, Fabric, Forge, NeoForge, Purpur, Folia, Velocity), modpack deployment (CurseForge, Modrinth, FTB), Docker, performance tuning, security, networking, world management, monitoring, and troubleshooting. Current for Minecraft 26.x / 1.21.x (May 2026)."
-tags: [minecraft, gaming, server, paper, fabric, forge, neoforge, purpur, docker, modpack, performance, security, networking]
+description: "Use when building, upgrading, tuning or fixing any Minecraft Java server (Paper, Purpur, Folia, Velocity, Fabric, NeoForge, Forge, vanilla, Docker, modpacks). Live-version script, checksum-verified downloads, 26.x gotchas, perf, security, backups. Verified on Minecraft 26.3 (Dec 2026)."
+tags: [minecraft, gaming, server, paper, purpur, folia, velocity, fabric, forge, neoforge, docker, modpack, performance, security, networking]
 platforms: [linux, macos, windows]
-version: 1.0.0
-author: Eplisium, Hermes Agent
+version: 2.2.0
+author: Eplisium
 created_by: agent
 metadata:
   hermes:
-    tags: [minecraft, gaming, server, paper, fabric, forge, neoforge, purpur, docker, modpack, performance, security, networking]
+    tags: [minecraft, gaming, server, paper, purpur, folia, velocity, fabric, forge, neoforge, docker, modpack, performance, security, networking]
+    related_skills: [minecraft-modpack-server, minecraft-plugin-dev, minecraft-pro-builder]
 ---
 
-# Minecraft Server Builder — Complete Guide
+# Minecraft Server Builder
 
-Everything you need to set up, configure, optimize, and manage Minecraft servers. Covers every major server type, modpack platform, deployment method, and production-hardening technique.
+Build, upgrade, tune and fix Minecraft **Java Edition** servers. The skill is a hub:
+this file holds the workflow, decisions and gotchas; `references/` holds the deep
+material; `scripts/mc.py` does live lookups and verified downloads.
 
-## When to Use This Skill
+**Facts last verified 2026-12-03 against live APIs (`mc.py versions`); last real boot test: Paper 26.3-237 + Velocity 4.3.1 (2026-11-01).**
+Versions move every few weeks. Run `scripts/mc.py versions` before quoting any number.
 
-- Setting up any Minecraft server (Vanilla, modded, plugin-based, proxy)
-- Choosing the right server software for a use case
-- Deploying modpacks from CurseForge, Modrinth, or FTB
-- Performance tuning and lag troubleshooting
-- Security hardening and DDoS protection
-- Networking (port forwarding, domains, tunneling)
-- Docker-based deployment
-- World management (pre-generation, backups, maps)
-- Monitoring and diagnostics
-
-## Quick Decision Guide
-
-**"What server software should I use?"**
-
-| Use Case | Server Software | Why |
-|----------|----------------|-----|
-| Vanilla SMP with friends | **Paper** | Drop-in replacement, massive perf boost, plugin support |
-| Modded content (Create, Mekanism) | **NeoForge** (1.20.2+) or **Forge** (≤1.20.1) | Mod ecosystem requires it |
-| Lightweight modded (optimization mods) | **Fabric** + Lithium/Phosphor | Best perf with mod flexibility |
-| Large public server (50+ players) | **Paper** or **Purpur** | Proven at scale, extensive tuning |
-| Massive server (200+ players) | **Folia** (regionized multithreading) | Only option that scales horizontally |
-| Network of servers (lobbies, minigames) | **Velocity** proxy + Paper backends | Modern, fast, secure proxy |
-| Cracked/offline server | **Paper** + **AuthMe** | Offline auth with proper security |
-| Creative/building server | **Paper** + **FAWE** | FastAsyncWorldEdit for large edits |
-| Hybrid (mods + plugins) | Avoid if possible; **Magma** or **Arclight** if forced | Notoriously unstable |
+Pairs well with (if installed): `minecraft-modpack-server` (CurseForge/Modrinth pack hosting),
+`minecraft-plugin-dev` (writing Paper plugins), `minecraft-pro-builder` (designing/pricing builds).
 
 ---
 
-## 1. Minecraft Version Landscape (May 2026)
+## 0. Agent workflow (do this in order)
 
-### Current Versions
+1. **Get live versions.** `python3 scripts/mc.py versions`. It reports Mojang latest/snapshot, the
+   Java major the latest release needs, and the newest Paper/Folia/Velocity/Purpur/Fabric/NeoForge/Forge builds.
+2. **Pick software** with the decision table (section 2). Default to **Paper**.
+3. **Pick the MC version.** Use the newest version your *required plugins/mods* support,
+   not simply the newest release. Check with `scripts/mc.py plugins <VER> <slug>...`.
+4. **Install Java** for that version (section 3). 26.x needs **Java 25**.
+5. **Download** with `scripts/mc.py download <kind> [VER] [DIR]`. It verifies checksums and picks STABLE builds.
+6. **First boot → EULA → configure → boot again** (section 4).
+7. **Harden + automate**: systemd unit, backups, firewall (sections 7–8; templates in `references/ops-templates.md`).
+8. **Verify** with the checklist at the bottom. Don't report success until a real `Done (` line
+   and an open port are confirmed.
+
+Existing server? Start with section 9 (troubleshooting) or `references/upgrade-to-26x.md`.
+Datapack custom items / loot tables on 26.x: the loot `functions` key became `modifier` and the old key is ignored silently; a malformed `item_modifier` file stops the server from booting. Formats, custom wings/elytra skins via resource pack (texture layout, client-free 3D preview `scripts/elytra-preview.html`) and a no-client test rig are in `references/datapack-custom-items-26x.md`.
+
+---
+
+## 1. Version landscape (Dec 2026)
 
 | Track | Version | Notes |
-|-------|---------|-------|
-| **Latest Release** | **26.1.2** | New versioning (dropped "1." prefix) |
-| **Latest Snapshot** | 26.2-pre-1 | Next major update in development |
-| **Previous Stable** | 1.21.11 | Last of the 1.21.x line |
+|---|---|---|
+| Java release | **26.3** "Wilderness Bound" (2026-09-15) | Needs Java 25 |
+| Java pre-release | **26.4-rc-1** (seen 2026-12-03) | Next drop (ice caves, frozen zombie) is at release-candidate stage; release is close |
+| Prior releases | 26.2 (Jun), 26.1.2 (Apr), 26.1 (Mar), **1.21.11** (Dec 2025, last "1.x") | |
+| Bedrock | 26.60 (2026-10-27, BDS 1.26.61.1); Wilderness Bound = 26.50/26.52 | Bedrock numbering differs from Java (source: minecraft.wiki) |
 
-**Version history:** 1.20.x → 1.21.x → **26.x** (new scheme as of early 2026)
+**Versioning:** Mojang dropped the `1.` prefix in 2026: `YY.drop[.hotfix]`.
+Paper, Purpur, Folia, Fabric, NeoForge and Forge **all use 26.x numbering now**
+(the old note "Paper still tracks 1.21.x" is obsolete).
 
-### Live Version Checking APIs
+### Ecosystem snapshot (2026-12-03)
 
-These are read-only API endpoints the agent can query to check current versions:
+| Project | Newest | Status |
+|---|---|---|
+| Paper | 26.3 build 273 | STABLE, Java ≥25 (build 237 boot-tested) |
+| Purpur | 26.3 build 2661 | Available; `metadata.current` says 26.3 |
+| Folia | 26.3 build 30 | **STABLE** since build 8 (2026-11-15); builds 3-6 were ALPHA |
+| Velocity | 4.3.1 build 45 | STABLE, Java ≥25 (boot-tested). 4.3.2-SNAPSHOT build 53 is the BETA head |
+| Fabric | loader 0.20.1, installer 1.1.2 | 26.3 stable; Fabric API 0.165.0+26.3 |
+| NeoForge | 26.3.0.119 | Also still ships 26.1.2.x and 21.1.x (1.21.1) lines |
+| Forge | 26.3 → 66.1.9 (latest = recommended); 26.2 → 65.1.6 latest / 65.1.5 recommended | **Still maintained**, not frozen at 1.20.1 |
 
-- **Mojang version manifest:** `https://launchermeta.mojang.com/mc/game/version_manifest_v2.json` — contains `latest.release` and `latest.snapshot` fields
-- **Paper builds:** `https://api.papermc.io/v2/projects/paper` — lists all version groups and versions
-- **Paper specific builds:** `https://api.papermc.io/v2/projects/paper/versions/{VERSION}/builds` — get latest build number, then download at `/downloads/paper-{VERSION}-{BUILD}.jar`
-- **Purpur builds:** `https://api.purpurmc.org/v2/purpur/{VERSION}` — has `builds.latest` field
-- **Velocity proxy:** `https://api.papermc.io/v2/projects/velocity` — version list
-- **NeoForge versions:** `https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml` — XML with version entries
-- **Fabric versions:** `https://meta.fabricmc.net/v2/versions/game` — JSON array with `version` and `stable` fields
+### Java requirements
 
-### Java Version Requirements
+| MC version | Java |
+|---|---|
+| ≤ 1.16.5 | 8 (11 works for 1.16) |
+| 1.17.x | 16+ |
+| 1.18 – 1.20.4 | 17+ |
+| 1.20.5 – 1.21.11 | 21+ (but many current plugin builds need **25**) |
+| **26.x** | **25+, enforced.** Paper refuses to start: *"Minecraft 26.1 and newer requires running the server with Java 25 or above."* |
 
-| MC Version | Java Required | Recommended |
-|-----------|--------------|-------------|
-| 1.16 and below | Java 8 | Java 8 |
-| 1.17 | Java 16+ | Java 17 |
-| 1.18 – 1.20.4 | Java 17+ | Java 17 |
-| 1.20.5+ / 26.x | Java 21+ | Java 21 |
-
-Install via package manager: `openjdk-21-jre-headless` (Ubuntu/Debian) or equivalent. Verify with `java -version`. Use `update-alternatives --config java` if multiple versions are installed.
-
----
-
-## 2. Server Software Comparison
-
-### Plugin-Based Servers (Bukkit/Spigot API)
-
-| Server | Parent | Focus | MC Versions | Download |
-|--------|--------|-------|-------------|----------|
-| **Paper** | Spigot | Performance + compatibility | 1.7 – 26.x | papermc.io |
-| **Purpur** | Paper | Extra features + config options | 1.19 – 26.1.2 | purpurmc.org |
-| **Pufferfish** | Paper | Maximum performance | 1.17 – 1.21.x | pufferfish.host |
-| **Leaves** | Paper | Bug fixes + optimizations | 1.19 – 1.21.x | leavesmc.org |
-| **Folia** | Paper | Regionized multithreading | 1.19 – 1.21.11 | papermc.io/folia |
-| **Spigot** | CraftBukkit | Legacy, still maintained | 1.8 – 1.21.x | spigotmc.org |
-
-**Paper** is the default recommendation for almost all servers. Drop-in replacement for Spigot/Vanilla with massive performance improvements and 40K+ plugins.
-
-**Purpur** adds extra config toggles (rideable mobs, configurable tps) on top of Paper — use it for more gameplay customization without plugins.
-
-**Folia** is Paper with regionized multithreading — each chunk region ticks independently. Required for 200+ concurrent players. Note: many plugins are incompatible.
-
-### Mod-Based Servers (Modloader API)
-
-| Server | Focus | MC Versions | Download |
-|--------|-------|-------------|----------|
-| **NeoForge** | Community Forge fork, actively developed | 1.20.2 – 26.x | neoforged.net |
-| **Forge** | Original modding platform | 1.1 – 1.20.1 | minecraftforge.net |
-| **Fabric** | Lightweight, fast updates | 1.14 – 26.x | fabricmc.net |
-
-**NeoForge vs Forge:** For MC 1.20.2+, use NeoForge — the modding ecosystem migrated. Forge is frozen at 1.20.1.
-
-**Fabric** is lighter and updates faster. Best for optimization mods (Lithium, Phosphor, Starlight).
-
-**NeoForge and Fabric are incompatible** — mods target one or the other.
-
-### Proxy Servers (Network Frontends)
-
-| Server | Focus | Download |
-|--------|-------|----------|
-| **Velocity** | Modern, fast, secure proxy | papermc.io/velocity |
-| **BungeeCord** | Legacy proxy, wide plugin support | github.com/SpigotMC/BungeeCord |
-| **Waterfall** | BungeeCord fork with perf fixes | papermc.io |
-
-**Velocity** is the recommended proxy. Faster, more secure than BungeeCord.
-
-### Download URLs
-
-- **Paper:** `https://api.papermc.io/v2/projects/paper/versions/{VER}/builds/{BUILD}/downloads/paper-{VER}-{BUILD}.jar`
-- **Purpur:** `https://api.purpurmc.org/v2/purpur/{VER}/latest/download`
-- **Velocity:** `https://api.papermc.io/v2/projects/velocity/versions/{VER}/builds/{BUILD}/downloads/velocity-{VER}-{BUILD}.jar`
-- **Fabric installer:** `https://maven.fabricmc.net/net/fabricmc/fabric-installer/{VER}/fabric-installer-{VER}.jar`
-- **NeoForge:** Downloads page at `https://neoforged.net/downloads/`
+Install Java 25: `sudo apt install openjdk-25-jre-headless` (Ubuntu 24.04 has 25.0.4), or an
+Adoptium tarball in `/opt` (e.g. `/opt/jdk-25.0.3+9/bin/java`). If the system default `java` is
+older (often **21**), call the JDK 25 binary by full path. Java 25 is the current LTS. Don't use 27
+(non-LTS) for production.
 
 ---
 
-## 3. Setup Walkthrough
+## 2. Choosing server software
 
-### 3.1 Paper / Purpur (Recommended for Most Servers)
+| Use case | Pick | Why |
+|---|---|---|
+| Vanilla-feel SMP, friends to ~100 players | **Paper** | Fast, huge plugin ecosystem, bundles spark |
+| Want gameplay toggles without plugins | **Purpur** | Paper + hundreds of config options |
+| 200+ players on one world | **Folia** | Regionised multithreading. STABLE builds on 26.3 now, but many plugins are still incompatible |
+| Several servers (lobby + survival + minigames) | **Velocity** + Paper backends | Modern secure proxy (modern forwarding) |
+| Content mods (Create, Mekanism, big packs) | **NeoForge** | Where most big-mod development lives |
+| Light mods / performance mods / fast updates | **Fabric** | Quickest to new versions |
+| Mod requires Forge specifically | **Forge** | Still updated through 26.3 |
+| Mods + plugins together | Avoid. If forced: Arclight/Mohist/Youer | Hybrids break often; never for paid clients |
+| Bedrock players joining Java | Paper + **Geyser** + **Floodgate** | Bedrock on UDP 19132 |
+| Creative/build server | Paper + **FAWE** | Async world editing |
 
-1. Create server directory (e.g. `~/minecraft-server`)
-2. Download Paper JAR from the PaperMC API (see download URLs above)
-3. Run first launch: `java -Xms4G -Xmx4G -jar paper.jar nogui` — this generates files then exits
-4. Accept EULA: write `eula=true` to `eula.txt`
-5. Configure `server.properties` (see section 4)
-6. Launch: `java @user_jvm_args.txt -jar paper.jar nogui`
+**Fabric vs NeoForge mods are not cross-compatible** (Sinytra Connector exists but is
+fragile). Pick the loader the client modpack uses.
 
-### 3.2 Fabric Server
+### Not worth using anymore
+- **Spigot / CraftBukkit**: Paper is a strict superset and faster.
+- **BungeeCord / Waterfall**: Waterfall is end-of-life; use Velocity.
+- **Pufferfish / Leaves**: niche forks that lag Paper releases. Check they support your version first.
+- **Starlight / Phosphor**: obsolete. Vanilla's lighting was rewritten and Paper uses its own chunk system (Moonrise).
+- **Noisium**: archived upstream; forks exist ("Noisiumed"). Prefer **C2ME** for worldgen speed on Fabric.
 
-1. Download Fabric installer JAR from fabricmc.net
-2. Install server: `java -jar fabric-installer.jar server -dir ./server -mcversion {VER} -loader {LOADER_VER} -downloadMinecraft`
-3. Accept EULA in `server/eula.txt`
-4. Add server-side optimization mods to `server/mods/`: Lithium, Starlight, FerriteCore, ModernFix
-5. Launch: `java -Xms4G -Xmx4G -jar fabric-server-launch.jar nogui`
+---
 
-### 3.3 NeoForge / Forge Server
+## 3. Getting the bits
 
-1. Download NeoForge installer from neoforged.net/downloads
-2. Install: `java -jar neoforge-installer.jar --installServer`
-3. Accept EULA
-4. Add mods to `mods/` folder
-5. Launch via the generated `run.sh` script
+### `scripts/mc.py` (stdlib only, tested)
+```bash
+S=~/.hermes/skills/gaming/minecraft-server-builder/scripts/mc.py   # adjust to your install path
+python3 $S versions                         # everything upstream, JSON
+python3 $S download paper 26.3 ~/mc/srv     # STABLE build, sha256-verified
+python3 $S download purpur "" ~/mc/srv      # "" = newest
+python3 $S download velocity "" ~/mc/proxy
+python3 $S download vanilla 26.3 ~/mc/srv   # sha1-verified from Mojang
+python3 $S download fabric 26.3 ~/mc/srv    # fabric server launcher jar
+python3 $S plugins 26.3 luckperms worldedit essentialsx   # Modrinth Paper builds for that version
+RCON_PORT=25575 RCON_PASSWORD=... python3 $S rcon "list" "spark tps"   # no mcrcon needed
+```
 
-The installer creates a run script. NeoForge uses: `java @user_jvm_args.txt @libraries/net/neoforged/neoforge/VERSION/unix_args.txt nogui`
+### Raw endpoints (details in `references/api-endpoints.md`)
+- **PaperMC Fill v3** (Paper, Folia, Velocity, Waterfall): `https://fill.papermc.io/v3/projects/{project}`
+  → `/versions/{ver}/builds/latest` → `downloads["server:default"].url` + `checksums.sha256`.
+  Send a real `User-Agent`. **`api.papermc.io/v2` is dead (HTTP 410)**, so update any old scripts.
+- **Purpur:** `https://api.purpurmc.org/v2/purpur/{ver}/latest/download`
+- **Mojang:** `https://piston-meta.mojang.com/mc/game/version_manifest_v2.json`
+- **Fabric server jar:** `https://meta.fabricmc.net/v2/versions/loader/{mc}/{loader}/{installer}/server/jar`
+- **NeoForge:** maven `https://maven.neoforged.net/releases/net/neoforged/neoforge/{ver}/neoforge-{ver}-installer.jar`
+- **Forge:** `https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json`
+- **Plugins:** Modrinth `api.modrinth.com/v2` (filter `loaders=["paper"]` or you get NeoForge/Fabric builds of the same project!), Hangar `hangar.papermc.io/api/v1`.
 
-### 3.4 Docker Deployment (itzg/minecraft-server)
+---
 
-The most popular MC Docker image (1B+ pulls), supports all server types.
+## 4. Setup walkthroughs
 
-**docker-compose.yml pattern:**
+### 4.1 Paper / Purpur / Folia (verified on Paper 26.3-237, 2026-11-01)
+```bash
+mkdir -p ~/mc/survival && cd ~/mc/survival
+python3 $S download paper 26.3 .
+echo "eula=true" > eula.txt            # only after the owner accepts https://aka.ms/MinecraftEULA
+JAVA=/opt/jdk-25.0.3+9/bin/java        # or /usr/lib/jvm/java-25-openjdk-amd64/bin/java
+$JAVA -Xms4G -Xmx4G -XX:+UseG1GC -jar paper-26.3-*.jar nogui
+```
+First boot of a fresh 26.3 world takes ~8 s on a modern desktop CPU. It generates `server.properties`,
+`bukkit.yml`, `spigot.yml`, `config/paper-global.yml`, `config/paper-world-defaults.yml`, `plugins/`.
+Stop with `stop` in the console (or SIGTERM to the java PID; Paper shuts down gracefully).
+
+### 4.2 Fabric
+```bash
+python3 $S download fabric 26.3 .        # fabric-server-26.3-loader0.20.1.jar (~180 KB launcher)
+$JAVA -Xms4G -Xmx4G -jar fabric-server-26.3-loader*.jar nogui   # downloads vanilla + libs first run
+# mods/: fabric-api, lithium, ferrite-core, c2me-fabric, (krypton for many players)
+```
+
+### 4.3 NeoForge / Forge
+```bash
+V=26.3.0.119   # newest for 26.3 = `mc.py versions` -> neoforge.for_latest_release
+curl -fLO https://maven.neoforged.net/releases/net/neoforged/neoforge/$V/neoforge-$V-installer.jar
+$JAVA -jar neoforge-$V-installer.jar --installServer
+# edit user_jvm_args.txt (heap), add mods/, accept EULA, then ./run.sh
+```
+Forge is the same flow with the Forge installer. Modpacks: see the `minecraft-modpack-server` skill.
+
+### 4.4 Velocity network
+1. Proxy: `python3 $S download velocity "" ~/mc/proxy` (picks the newest release, skipping -SNAPSHOT), run once with Java 25.
+   **Velocity 4.3.1's generated `velocity.toml` binds `0.0.0.0:25565`** (verified 2026-11-01). On a host that already runs a server, the first start
+   fails with `Address already in use`; set `bind` in the generated `velocity.toml`, then start again.
+2. `velocity.toml`: `player-info-forwarding-mode = "modern"`, list backends under `[servers]`, set `try = ["lobby"]`.
+3. Each Paper backend's `config/paper-global.yml`: `proxies.velocity.enabled: true`, `online-mode: true`,
+   `secret:` = contents of the proxy's `forwarding.secret`. Backend `server.properties`: `online-mode=false`.
+4. **Firewall backends so only the proxy can reach them.** An exposed offline-mode backend lets anyone join as anyone.
+
+### 4.5 Docker (itzg/minecraft-server)
 ```yaml
 services:
   mc:
-    image: itzg/minecraft-server
+    image: itzg/minecraft-server:java25      # `latest`/`stable` are also Java 25 now
     ports: ["25565:25565"]
     environment:
       EULA: "TRUE"
-      TYPE: "PAPER"        # VANILLA, PAPER, SPIGOT, FABRIC, FORGE, NEOFORGE, PURPUR
-      VERSION: "1.21.11"
+      TYPE: "PAPER"            # VANILLA PAPER PURPUR FOLIA FABRIC FORGE NEOFORGE ...
+      VERSION: "26.3"          # pin it; "LATEST" upgrades the world on container restart
       MEMORY: "4G"
-      DIFFICULTY: "hard"
-      MAX_PLAYERS: "20"
-      VIEW_DISTANCE: "10"
-      SIMULATION_DISTANCE: "8"
-      ONLINE_MODE: "TRUE"
-    volumes:
-      - ./data:/data
+      USE_AIKAR_FLAGS: "true"
+      ENABLE_ROLLING_LOGS: "true"
+      MODRINTH_PROJECTS: "luckperms,chunky,bluemap"   # auto-download plugins/mods
+    volumes: ["./data:/data"]
     restart: unless-stopped
+    stop_grace_period: 60s     # let it save on shutdown
 ```
-
-For modded: set `TYPE: "FORGE"` + `FORGE_VERSION: "47.3.0"` or `TYPE: "FABRIC"` + `FABRIC_LAUNCHER_VERSION`.
-
-Manage with `docker compose up -d`, `docker compose logs -f mc`, `docker compose exec mc rcon-cli say "Hello"`.
-
-### 3.5 Modpack Deployment
-
-#### CurseForge
-
-Most modpacks have a "Server Files" download on their CurseForge page. Download the ZIP, extract, find `startserver.sh`, run it with `INSTALL_ONLY=true` to install without launching, accept EULA, then launch.
-
-For ATM-style packs: `ATM10_INSTALL_ONLY=true bash startserver.sh`
-
-#### Modrinth
-
-Modrinth API at `https://api.modrinth.com/v2/` — search mods/modpacks, get versions, download files. No auth needed for reads (100 req/min limit).
-
-#### CLI Modpack Managers
-
-- **packwiz** (Go): `go install github.com/packwiz/packwiz@latest` — TOML-based modpack management, supports Modrinth and CurseForge sources
-- **ferium** (Rust): `cargo install ferium` — fast mod manager, profile-based
+`docker compose exec mc rcon-cli` for console. Use `java21` tag only for ≤1.21.11 worlds.
 
 ---
 
-## 4. Server Configuration
+## 5. Configuration that matters
 
-### 4.1 server.properties (Key Settings)
-
+### 5.1 server.properties (26.x)
 ```properties
-# Network
 server-port=25565
-network-compression-threshold=256
-rate-limit=0
-
-# Players
-max-players=20
-white-list=false
+online-mode=true                 # false ONLY behind a Velocity proxy with modern forwarding
+enforce-secure-profile=true      # must be false if online-mode=false
+white-list=true                  # private servers: whitelist on day one
 enforce-whitelist=true
-player-idle-timeout=30
-
-# World
-level-name=world
-gamemode=survival
-difficulty=hard
-pvp=true
-spawn-protection=16
-
-# Performance
-view-distance=10
-simulation-distance=8
-max-tick-time=60000
-
-# Security
-online-mode=true
-enforce-secure-profile=true
-
-# Modded essentials
-allow-flight=true               # REQUIRED for modded (jetpacks, flying mounts)
-max-tick-time=180000            # Higher for modded worldgen
+view-distance=10                 # what players see
+simulation-distance=6            # what ticks: the real CPU lever
+network-compression-threshold=256
+sync-chunk-writes=false          # Paper recommends false (async I/O); true is the vanilla default
+pause-when-empty-seconds=60      # vanilla pauses ticking when nobody is online; Paper defaults -1 (off)
+spawn-protection=0               # use a protection plugin instead
+max-tick-time=-1                 # disable watchdog kills on modded; keep 60000 on vanilla/Paper
+allow-flight=true                # REQUIRED for modded (jetpacks, mounts) or players get kicked
+management-server-enabled=false  # JSON-RPC management API (1.21.9+). Keep off unless needed; never expose
 ```
+**Gone from server.properties:** `pvp` (removed in 1.21.9, now a gamerule:
+`/gamerule pvp false`). Game rules were also renamed to **snake_case** in the `minecraft:` namespace
+in 1.21.11 (`keepInventory` → `keep_inventory`, etc.). Old command blocks, datapacks and
+plugin configs that set camelCase rules need updating.
 
-### 4.2 bukkit.yml Tuning
-
+### 5.2 Paper performance (config/paper-world-defaults.yml)
+Defaults verified in Paper 26.3. Change these:
 ```yaml
-spawn-limits:
-  monsters: 70          # Reduce for performance
-  animals: 10
-  water-animals: 5
-  water-ambient: 20
-  ambient: 1            # Bats — 0 if not needed
-
-ticks-per:
-  animal-spawns: 400
-  monster-spawns: 1
-
-chunk-gc:
-  period-in-ticks: 400
-```
-
-### 4.3 spigot.yml Tuning
-
-```yaml
-entity-activation-range:
-  animals: 24           # Default 32 — reduce for perf
-  monsters: 32
-  misc: 8               # Items, XP orbs
-  villagers: 24         # Don't go below 16 (trading breaks)
-  flying-monsters: 32
-
-merge-radius:
-  exp: 4.0              # Default 3.0 — increase to reduce entities
-  item: 3.0             # Default 2.5
-
-hopper:
-  check: 1              # Increase to 4-8 for perf (slower hoppers)
-```
-
-### 4.4 paper-global.yml / paper-world-defaults.yml
-
-Paper has the most impactful tuning:
-
-```yaml
-# paper-world-defaults.yml
 chunks:
-  auto-save-interval: 6000
-  delay-chunk-unloads-by: 10s
-  max-auto-save-chunks-per-tick: 8
-
-collisions:
-  enable-player-collisions: false
-
-environment:
-  optimize-explosions: true         # HUGE perf boost
-
+  max-auto-save-chunks-per-tick: 24       # default 24, lower to 8 if saves cause spikes
+  prevent-moving-into-unloaded-chunks: true
 entities:
   spawning:
-    per-player-mob-spawns: true
-
+    per-player-mob-spawns: true           # default true, keep
+    despawn-ranges: {...}                 # tighten soft/hard per category for big servers
+environment:
+  optimize-explosions: true               # default FALSE, safe win
 misc:
-  update-pathfinding-on-block-update: false   # MAJOR perf boost
-  lag-compensate-block-breaking: true
+  redstone-implementation: ALTERNATE_CURRENT   # default VANILLA; big redstone win, tiny behaviour diffs
+  update-pathfinding-on-block-update: false    # default TRUE; big win, mobs re-path slightly less eagerly
+collisions:
+  max-entity-collisions: 2                # default 8
+tick-rates:
+  mob-spawner: 2
 ```
+Also: `spigot.yml` `entity-activation-range` (villagers ≥16 or trading halls break), `merge-radius`
+item 3.5/exp 4.0, and `bukkit.yml` `spawn-limits` / `ticks-per`. Full annotated set:
+`references/performance-tuning.md`.
 
-### 4.5 Velocity Proxy Config (velocity.toml)
-
-Key settings for a Velocity proxy configuration:
-- **bind**: Listen address and port (default 25565)
-- **motd**: Server list MOTD with color codes
-- **online-mode**: true for Mojang authentication
-- **servers**: Map of backend server names to their localhost addresses and ports
-- **try**: Ordered list of servers to attempt connection (lobby first)
-- **advanced.connection-timeout**: 5000ms
-- **advanced.login-ratelimit**: 3000ms between login attempts
-- **forced-hosts**: Map domains to backend server lists for virtual hosting
-
----
-
-## 5. JVM Performance Tuning
-
-### Aikar's Flags (G1GC — Recommended for Most Servers)
-
+### 5.3 JVM flags
+Paper publishes its recommended flags per version (Fill v3 `/versions/{ver}` → `java.flags.recommended`).
+For 26.3 they are exactly **Aikar's G1 flags**:
 ```
--Xms4G -Xmx4G
--XX:+UseG1GC
--XX:+ParallelRefProcEnabled
--XX:MaxGCPauseMillis=200
--XX:+UnlockExperimentalVMOptions
--XX:+DisableExplicitGC
--XX:+AlwaysPreTouch
--XX:G1NewSizePercent=30
--XX:G1MaxNewSizePercent=40
--XX:G1HeapRegionSize=8M
--XX:G1ReservePercent=20
--XX:G1HeapWastePercent=5
--XX:G1MixedGCCountTarget=4
--XX:InitiatingHeapOccupancyPercent=15
--XX:G1MixedGCLiveThresholdPercent=90
--XX:G1RSetUpdatingPauseTimePercent=5
--XX:SurvivorRatio=32
--XX:+PerfDisableSharedMem
--XX:MaxTenuringThreshold=1
--Dfile.encoding=UTF-8
--Dio.netty.allocator.type=pooled
+-Xms6G -Xmx6G -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+ParallelRefProcEnabled
+-XX:+PerfDisableSharedMem -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC
+-XX:G1HeapRegionSize=8M -XX:G1HeapWastePercent=5 -XX:G1MaxNewSizePercent=40
+-XX:G1MixedGCCountTarget=4 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1NewSizePercent=30
+-XX:G1RSetUpdatingPauseTimePercent=5 -XX:G1ReservePercent=20
+-XX:InitiatingHeapOccupancyPercent=15 -XX:MaxGCPauseMillis=200
+-XX:MaxTenuringThreshold=1 -XX:SurvivorRatio=32
 ```
+Heaps ≥12 GB: G1 still fine; **ZGC** is an option (`-XX:+UseZGC`). **Do not add
+`-XX:+ZGenerational`**. ZGC is generational-only since JDK 24 and that flag is obsolete (warning on 25, error later).
+Add `-XX:+UseCompactObjectHeaders` (product flag on JDK 25) for ~10% less heap on entity-heavy servers. Test first.
 
-### ZGC (Java 21+ — For 16GB+ Heaps)
+### 5.4 RAM sizing (heap, not host RAM)
+| Players | Paper | Light modded (<100 mods) | Heavy modpack (200–400 mods) |
+|---|---|---|---|
+| 1–5 | 2–3 GB | 4–6 GB | 8–10 GB |
+| 10–20 | 4 GB | 6–8 GB | 10–14 GB |
+| 30–50 | 6–8 GB | 10–12 GB | 14–20 GB |
+| 100+ | 10–12 GB, or Folia/Velocity split | n/a | n/a |
 
-Near-zero pause times. Best for large servers.
-
-```
--Xms16G -Xmx16G
--XX:+UseZGC
--XX:+ZGenerational
--XX:+AlwaysPreTouch
--XX:+DisableExplicitGC
--XX:+PerfDisableSharedMem
-```
-
-### RAM Allocation Guide
-
-| Players | Vanilla | Paper | Modded (100-200 mods) | Modded (200-350+ mods) |
-|---------|---------|-------|----------------------|------------------------|
-| 2-5 | 2GB | 2GB | 6-8GB | 10-16GB |
-| 10-20 | 4GB | 3GB | 8-12GB | 16-24GB |
-| 30-50 | 6GB | 4-6GB | 12-16GB | 24-32GB |
-| 50-100 | 8GB | 6-8GB | Not recommended | Not recommended |
-| 100+ | 8-16GB | 8-12GB | Use Folia | Use Folia |
-
-**Rules:**
-- Always set `-Xms` equal to `-Xmx`
-- Never allocate more than ~50% of system RAM
-- Leave room for OS file cache (MC does heavy I/O)
+`-Xms` = `-Xmx`. Leave ≥2 GB plus page cache for the OS. More heap is not faster past ~12 GB on Paper.
+Single-thread CPU speed and NVMe matter more than RAM.
 
 ---
 
-## 6. Networking & Security
+## 6. Plugins & mods
 
-### 6.1 Firewall Rules
+**Live plugin inventory and explanations:** Query the running server with RCON `plugins`, then batch `version <name>` for each reported plugin (`scripts/mc.py rcon "plugins"`, then `scripts/mc.py rcon "version Name" ...`). Count names against the reported total; JARs on disk do not prove a plugin is enabled. For feature explanations, compare live module/status output and plugin configuration with the current source descriptor; historical handbooks and README defaults can lag the deployed version. Label configuration separately from runtime behavior, and explain feature ownership and dependencies rather than attributing every integration to one plugin.
 
-Allow TCP port 25565 (Java), UDP 19132 (Bedrock), TCP 8123 (web map). Rate-limit new connections to prevent floods (iptables hashlimit: 3/sec per source IP). Restrict RCON (port 25575) to management IPs only.
+Compatibility for 26.3 (from Modrinth/Hangar listings, 2026-11-01): `references/plugin-compat-26.3.md`.
+Short version:
 
-### 6.2 SRV Records (Custom Domains)
+- **Listed for 26.3:** LuckPerms 5.5.71, WorldEdit 7.4.6 (stable now), WorldGuard 7.0.20, FAWE 2.16.2,
+  GriefPrevention 16.18.8, Chunky 1.5.3, BlueMap 5.29, DiscordSRV 1.30.5, PlaceholderAPI 2.12.3,
+  Multiverse-Core 5.8.2 (final), AxGraves 1.32.1, VaultUnlocked 2.20.3 (Modrinth; Hangar still 2.20.2),
+  GrimAC 2.3.75, Geyser 2.12.1 (Modrinth now lists 26.3)
+- Also ✅: TAB 6.2.1 (Modrinth slug `tab-was-taken`), squaremap 1.4.3, ViaVersion/ViaBackwards 5.12.3-SNAPSHOT.
+- **Not yet listing 26.3:** EssentialsX 2.22.0 (to 26.1.2), CoreProtect 24.1 (to 26.2), Dynmap (stale since 1.21.4).
+  Both EssentialsX and CoreProtect run on 26.3 from dev builds (pitfall 19). **Test on a copy** before upgrading a live server.
+- **Lag clearing:** the original ClearLagg is dead on 26.x. Use **ClearLaggEnhanced** (Modrinth `clearlaggenhanced`, 26.10.2 lists 26.3,
+  `/lagg`). Tune it before going live (pitfall 22).
+- **spark is bundled in Paper** (`/spark tps`, `/spark profiler`). Don't install the plugin jar too.
 
-DNS SRV record: `_minecraft._tcp.play IN SRV 0 5 25565 mc.yourdomain.com.`
+Core stack for a public SMP: LuckPerms, EssentialsX, CoreProtect, a claims plugin (GriefPrevention
+or HuskClaims), WorldGuard (spawn), Chunky, BlueMap, DiscordSRV, an anti-cheat (Grim is the free
+modern option), and a VPN/alt check if public.
 
-The target hostname needs an A record pointing to the server IP. SRV records are not supported on Bedrock Edition.
-
-### 6.3 DDoS Protection
-
-| Service | Cost | Notes |
-|---------|------|-------|
-| **TCPShield** | Free tier | MC-optimized, ~5-20ms latency |
-| **Cloudflare Spectrum** | Paid | Enterprise-grade |
-| **OVH Game** | Free with OVH hosting | Built-in game filtering |
-| **PlayIt.gg** | Free / Paid | Also handles tunneling |
-
-### 6.4 Tunneling (No Port Forwarding)
-
-**PlayIt.gg** is the recommended free option — creates a tunnel from your local server to their global network. Works behind CGNAT and double NAT. Supports custom domains via CNAME. Download from playit.gg/downloads.
-
-Alternative tunneling tools (not recommended for production) have connection limits and random URLs — use PlayIt.gg instead for a reliable free option.
-
-**ZeroTier / Tailscale** — P2P VPN approach where all players install a client. Good for private friend servers.
-
-### 6.5 Security Hardening
-
-**Systemd service hardening** — create a service unit file for the minecraft user with security options:
-- Run as dedicated `minecraft` user (never root)
-- Set `NoNewPrivileges=true`, `ProtectHome=true`, `ProtectSystem=strict`
-- Set `ReadWritePaths` to only the server directory
-- Enable `PrivateTmp=true`, `ProtectKernelTunables=true`
-
-**RCON security:**
-- Never expose RCON port to the internet
-- Use SSH tunnel for remote access: `ssh -L 25575:localhost:25575 user@server`
-- Use strong passwords (RCON transmits in plaintext)
-- Install mcrcon for CLI access
-
-**VPN/Proxy detection** for ban evasion prevention:
-- **IPQualityScore** — 5,000 free lookups/month
-- **Proxycheck.io** — 1,000 free lookups/day
-- Plugin: **AntiVPN** (Spigot) — auto-kicks detected VPN users
-
-### 6.6 Network Tuning (sysctl)
-
-Linux kernel network parameters for `/etc/sysctl.d/99-minecraft.conf`:
-- `net.core.rmem_max` and `net.core.wmem_max`: 16777216
-- `net.core.somaxconn`: 4096
-- `net.ipv4.tcp_max_syn_backlog`: 4096
-- `net.ipv4.tcp_tw_reuse`: 1
+Fabric server-side perf: **Lithium, FerriteCore, C2ME, Krypton, ServerCore, ModernFix** (ModernFix still has no 26.3 build:
+Fabric stops at 1.20.1, NeoForge at 26.1.2, as of 2026-11-01).
+NeoForge: Lithium now ships NeoForge builds; FerriteCore, ModernFix. Client-only mods (Sodium,
+Embeddium, EntityCulling, Iris) **do not belong in a server `mods/` folder**. They crash it or do nothing.
 
 ---
 
-## 7. Essential Plugins & Mods
+## 7. Networking & security
 
-### Paper/Spigot Plugins (Most Servers Need These)
+- **Ports:** 25565/tcp Java, 19132/udp Geyser, map web UI (BlueMap 8100, Dynmap 8123) behind a reverse proxy.
+  RCON 25575 and the management API: **localhost only**, use an SSH tunnel.
+- **Domain:** `A mc.example.com → IP`; non-default port needs `SRV _minecraft._tcp.mc 0 5 25566 mc.example.com.`
+- **No port forward / CGNAT:** playit.gg (free, custom domains) or Tailscale/ZeroTier for private groups.
+- **Simple Voice Chat (proximity voice):** plugin `voicechat` (Modrinth `simple-voice-chat`, loader `bukkit`; take the newest
+  *release*, its newest builds are often betas). It needs its own **UDP** port (default 24454) forwarded on the router and
+  firewall; never 25565 (it clashes with query). Players install the client mod (Fabric/NeoForge/Forge/Quilt); it's optional.
+  It checks `voicechat.listen/speak/groups` live on every packet, so LuckPerms or a plugin's permission attachment can gate it.
+- **WSL2 (NAT) hosts: `netsh interface portproxy` forwards TCP only.** UDP ports (voice, Geyser 19132) need a UDP relay on
+  Windows (one upstream socket per client, restarted at the current WSL IP by the same logon task that sets portproxy) plus an
+  inbound UDP firewall rule and a program rule for the relay's python. Pattern: a small Python UDP relay plus a PowerShell
+  logon task that re-reads the WSL IP and refreshes portproxy + the relay.
+- **Prove a UDP port with a protocol reply, never `nc -u`** (UDP has no handshake, so "open" means nothing). `scripts/svcping.py
+  <host> 24454` sends a real SVC ping. Test hop by hop: WSL → Windows loopback → LAN IP → public IP from OUTSIDE. Public-IP tests
+  from inside the LAN depend on router hairpin NAT, so use `templates/external-port-probe.yml` (GitHub Actions runner) for the
+  last hop, with TCP 25565 as the control.
+- **DDoS:** TCPShield (free tier), OVH Game, Cloudflare Spectrum (paid). Use Velocity with
+  `haproxy-protocol` when behind TCPShield.
+- **Renting a dedicated box** (sizing by player count, live OVH stock/price checks, provider survey, how to present
+  options): `references/dedicated-hosting.md`.
+- **Run as a dedicated user, never root**, with a hardened systemd unit (`references/ops-templates.md`).
+- **Offline-mode backends** must be firewalled to the proxy only.
+- Whitelist private servers, keep `enforce-secure-profile=true`, op as few people as possible,
+  use LuckPerms groups instead of op.
+- Only download jars from official APIs/Modrinth/Hangar/GitHub releases. Random "free premium plugin"
+  jars are a common malware vector.
 
-| Category | Plugin | Purpose |
-|----------|--------|---------|
-| **Permissions** | LuckPerms | Industry standard, web editor |
-| **Core** | EssentialsX | Home, teleport, kits, jails |
-| **Protection** | CoreProtect | Log + rollback all block changes |
-| **Protection** | GriefPrevention | Player land claims |
-| **Protection** | WorldGuard | Region protection, flags |
-| **Anti-Cheat** | Vulcan | Best modern anti-cheat |
-| **Backup** | DriveBackupV2 | Auto-backup to Google Drive/S3 |
-| **Performance** | Spark | TPS profiler, flame graphs, memory analysis |
-| **Performance** | Chunky | World pre-generation |
-| **Economy** | Vault | Economy abstraction layer |
-| **Admin** | WorldEdit / FAWE | Building tools |
-| **Admin** | LiteBans | Ban management |
-| **Chat** | DiscordSRV | Discord ↔ MC chat bridge |
-| **Map** | BlueMap | 3D web map (lighter than Dynmap) |
+## 8. Worlds, backups, maps
 
-### Fabric Optimization Mods (Server-Side)
+- **26.x world layout changed:** one `world/` folder with `world/dimensions/minecraft/{overworld,the_nether,the_end}`
+  (verified on Paper 26.3). The old Bukkit `world_nether/` and `world_the_end/` folders are gone for new worlds,
+  and existing ones are migrated on upgrade. Update backup scripts, Multiverse configs and map plugins
+  that hard-code the old paths.
+- **Pre-generate** before launch: `chunky radius 5000` then `chunky start` (pair with a world border).
+- **Backups:** `scripts/backup.sh` (tested): `save-off` → `save-all flush` → archive → `save-on`. Run it every 6 h,
+  **copy off-box**, and **test a restore** monthly. Cron + rclone in `references/ops-templates.md`.
+- **Maps:** BlueMap (3D, light), squaremap (2D, lightest), Dynmap (heavy).
+- **Resource/mining world with boosted ores and weekly reset:** `references/resource-world-setup.md`.
+- **Corrupt chunk:** find coords in the crash log, open the world in MCA Selector, delete that chunk, or restore from backup.
+- **See a build without a client:** `scripts/render_region.py` renders an isometric PNG of any box from region files and
+  `--count` lists the real materials. Plugin-created worlds are under `world/dimensions/minecraft/<name>/region` on 26.x.
+- **Installing a schematic someone sent for WorldEdit:**
+  1. Inspect it first (gzip NBT). Root `Schematic` + `Materials: Alpha` + `Blocks`/`Data` byte arrays = legacy MCEdit;
+     note Width/Height/Length and `WEOffset*` (where it lands relative to the paster).
+  2. On a scratch server with the SAME WorldEdit jar: drop it in `plugins/WorldEdit/schematics/`, have an opped bot run
+     `//schem load <file.ext>` (the FULL filename: the bare name fails with "Invalid value for <schematic>"; the `[L]` in
+     `//schem list` is the clickable Load button, not a legacy flag), `//limit -1`, `//paste -a`, then
+     `//schem save <name> sponge.3` to get a modern `.schem`.
+  3. `save-all flush`, render the paste + `--count` the materials to prove the legacy ids mapped to sensible blocks.
+  4. Install only the converted `<name>.schem` on live (one file per base name, mode 644), back up the original elsewhere.
+  5. Tell the builder: `//schem load <name>.schem`, `//paste -a` (skips air), `//undo`; where it lands (min corner = their block
+     position + `Metadata.WEOffsetX/Y/Z`, max = min + size-1; compute it from the metadata, never from guesses), its size, lag
+     warning, and notable blocks (bedrock can't be mined in survival).
+  6. **Big schematics (more than about 5M positions W×H×L) need FAWE before anyone pastes.** Plain WorldEdit pastes synchronously
+     on the main thread and freezes the server (the watchdog fires and players drop). Install FastAsyncWorldEdit (it `provides: [WorldEdit]`,
+     so WorldGuard and CoreProtect keep working). On a ~4 GB heap, set `queue.parallel-threads: 4` and `queue.target-size: 64`, because the
+     defaults run the heap out of memory. Add a CoreProtect per-world `plugins/CoreProtect/<world>.yml` containing `worldedit: false` for
+     build worlds. Rehearse on scratch with CoreProtect installed and a live-sized heap.
 
-| Mod | Purpose |
-|-----|---------|
-| **Lithium** | General game optimization |
-| **Starlight** | Lighting engine rewrite |
-| **FerriteCore** | Memory optimization |
-| **ModernFix** | Memory + load time |
-| **Noisium** | Faster world generation |
-| **VMP** | Networking optimization for many players |
+## 9. Troubleshooting
 
-### Forge/NeoForge Optimization Mods
+| Symptom | Cause → fix |
+|---|---|
+| `requires running the server with Java 25` / `UnsupportedClassVersionError (class file 69)` | Wrong Java. Use the JDK 25 path explicitly |
+| `Can't keep up!` only on first boot | Worldgen. Ignore, or pre-generate |
+| Constant low TPS | `/spark profiler start --timeout 60` → read the flame graph; usually entities, hoppers, redstone, or one plugin |
+| Lag spikes every few minutes | Autosave. Lower `max-auto-save-chunks-per-tick`; `sync-chunk-writes=false` |
+| Random 40-70 ms spikes on an idle server | Run the spike profile (`--only-ticks-over 25`) and check whether the systemd MemoryMax is pushing the JVM into swap. Procedure: `references/performance-tuning.md` "Investigation procedure" |
+| Rising memory then GC pauses | `/spark heapsummary`. Look for leaking plugins, force-loaded chunks, item frames/armor-stand farms |
+| `Failed to verify username` | `online-mode` mismatch or Mojang auth outage; behind Velocity check forwarding secret/mode |
+| `Outdated server/client` | Client version ≠ server. Add ViaVersion (+ViaBackwards) to accept other versions |
+| Kicked for flying on modded | `allow-flight=true` |
+| `pvp=false` ignored | Removed in 1.21.9. `/gamerule pvp false` |
+| Old gamerule names fail | snake_case since 1.21.11 (`keep_inventory`) |
+| Plugin "not compatible" after upgrade | Check `scripts/mc.py plugins <ver> <slug>`, Hangar, or the author's GitHub; keep the old server until all critical plugins are green |
+| Scripts download nothing from Paper | Using dead `api.papermc.io/v2`. Switch to Fill v3 |
+| Frozen after `//paste` (RCON times out, watchdog dump) | Synchronous WorldEdit paste of a huge clipboard. `jcmd <pid> Thread.print` to confirm; if nothing has saved since, kill + restart reverts cleanly. Prevent with FAWE (§8 schematic step 6) |
+| Server killed with no log | OOM-killer (`dmesg`/`journalctl -k`). Heap too close to host RAM |
+| `pgrep -f`/`pkill -f <jar>` kills your own shell | The pattern matches your command line too. Find the PID via `pgrep -x java` + `/proc/PID/cmdline` |
 
-| Mod | Purpose |
-|-----|---------|
-| **Embeddium** | Rendering optimization |
-| **FerriteCore** | Memory optimization |
-| **EntityCulling** | Skip rendering entities behind walls |
-| **Canary** | General optimization |
-| **Starlight** | Lighting engine |
+## 10. Pitfalls (hard-won)
 
----
+1. **Never upgrade a live world in place.** Copy it, upgrade the copy, check plugins and spawn and a few builds, then swap. Version jumps are one-way.
+2. **Pin versions** in Docker/scripts. `LATEST` silently upgrades worlds.
+3. **Modrinth returns other loaders' builds** unless you filter `loaders=["paper"]`. You'll "find" a NeoForge jar for a Paper server.
+4. Hangar `platformDependencies` lists can be ranges (`1.8-26.3`); read them before declaring something incompatible.
+5. **LuckPerms' ~11 KB loader jar from luckperms.net is normal.** Modrinth ships the full jar.
+6. **Vault is unmaintained.** Use VaultUnlocked (drop-in).
+7. **GravesX broke on Paper 1.21.11.** AxGraves works (and lists 26.3).
+8. `-Xms` = `-Xmx`, never more than host RAM minus ~2 GB plus page cache.
+9. Never `kill -9` a responsive server. Use `stop` or SIGTERM, then wait for "All RegionFile I/O tasks to complete". The only exception
+   is a hung main thread that ignores `stop`: take a thread dump first, then kill it. That loses everything since the last save, which is
+   a clean revert of a runaway paste.
+10. Hybrid mod+plugin servers are unstable. Don't sell them to clients.
+11. SRV records don't work for Bedrock; Geyser players need IP:port.
+12. Folia's 26.3 builds reached the STABLE channel on 2026-11-15 (build 8), but plugin support is the real gate: every plugin must
+    declare `folia-supported: true` in plugin.yml or it refuses to load. Audit the plugin list before promising Folia.
+13. **RCON binds 0.0.0.0** (verified on 26.3, no bind option). Firewall 25575 or leave `enable-rcon=false`.
+14. `/gamerule keepInventory` now fails with *Incorrect argument for command*. Use `keep_inventory` (verified).
+15. **Verify a plugin actually reads a config file before trusting it.** Hand-written "configs" in invented formats
+    (`LuckPerms/default-permissions.yml`, a `resource-world.yml` for Multiverse) load nothing. Check the log and the plugin's real data store.
+16. **LuckPerms replies asynchronously, so RCON gets no output.** Verify with `lp export <file> --without-users` and read the json.gz.
+17. **Multiverse 5 destructive commands** (`mv regen`, `mv delete`) need `/mv confirm <3-digit OTP>` even over RCON.
+    Parse `confirm (\d+)` from the reply and send it. It works across separate RCON connections.
+18. **A datapack overriding `minecraft:` worldgen changes every world.** Paper shares datapacks across worlds.
+    For a per-world ore boost use a BlockPopulator plugin attached on `WorldInitEvent` (plugin.yml `load: STARTUP`).
+    Baseline on 26.3: about 25 diamond ore blocks per chunk in vanilla, not 4.
+19. **Release lagging the MC version?** EssentialsX: official dev builds at `ci.ender.zone/job/EssentialsX/lastSuccessfulBuild`.
+    CoreProtect: build master with Maven and `-Dproject.branch=development` (a blank branch refuses to start).
+20. **BlueMap on 26.x:** nether/end map configs need `world: "world"` + `dimension: "minecraft:the_nether"` (the old folders are gone).
+21. **Playtime rank-ups:** use PlayTimeManager goals (time requirement → `group.<tier>` reward), not cron scripts reading its DB.
+22. **Entity-clearing plugins delete player property with their defaults.** Before the first start, extract the jar's ymls into
+    `plugins/<Plugin>/`, edit them (the plugin keeps existing files), then boot. For a friendly SMP: protect passive mobs, named/tamed/
+    leashed mobs; whitelist placed entities (boats, minecarts, paintings, frames, armor stands, display/interaction entities); add an
+    **item whitelist** for valuables AND any item that carries plugin data (box/home items, shulkers), because a cleared item is gone for
+    good; turn off spawner slow-downs (they nerf farms); raise per-chunk animal/villager caps; send warnings to CHAT if another plugin
+    owns the action bar. **Verify live:** forceload a test area, `summon` one tagged entity/item per case (junk, hostile, each protected
+    kind), run the manual clear (`lagg clear`), then `execute if entity @e[tag=<case>]` per case, and re-count display entities in other worlds.
+24. **A systemd `MemoryMax` below the JVM footprint pushes the server into swap** (cgroup limit, not host RAM). Footprint =
+    heap + ~2.5-3 GB native (metaspace, threads, direct buffers, Netty) + page cache. Check `memory.events` (max count), `memory.stat`
+    anon/file and `VmSwap` of the java PID. Size MemoryMax = heap + 5G, add `MemorySwapMax=1G`, `vm.swappiness=10`.
+25. **Profile spikes with `spark profiler --only-ticks-over 25`** and steady load with `--ignore-sleeping`; the `--thread *` view is
+    wall-clock (every thread 100%). `spark tickmonitor --threshold-tick N` reports the tick INTERVAL incl. sleep: it spams 50 ms lines.
+26. **`World#locateNearestBiome` can run async** (pure climate-noise sampling on Paper 26.3). Plugins that call it on the main thread
+    in a loop (RTP caches) cause 40-70 ms spikes; move it to a worker thread and continue on the main thread.
+27. **Backups: `BACKUP_MODE=restic scripts/backup.sh`** pipes one tar stream into restic (`--stdin`): content-defined chunking dedups
+    region files, so 6-hourly runs cost MBs instead of a full archive each. Install `zstd` for tar mode (else single-thread gzip).
+    Pre-generation (Chunky) + BlueMap: set the map's `min-inhabited-time` (e.g. 100) or BlueMap renders every pre-generated chunk.
 
-## 8. World Management
+23. **Server economies leak money through recipes, not just prices.** Audit every shop as a graph: buy inputs -> craft/smelt/brew
+    -> sell output, buy in one plugin -> sell in another, and AFK faucets (claim-block selling, mob-farm drops). Price crafted items
+    from their inputs (min of gathered value and recipe cost x small premium, container ingredients like buckets count only their
+    contents), sell rounded down / buy rounded up, keep ONE sell path, and re-audit after every MC version (recipes change). Recipes and
+    tags: `unzip paper-<ver>.jar data/minecraft/recipe/* data/minecraft/tags/item/*`; item registry: `--reports` via the data generator,
+    run from the server dir (it needs the bundler's `libraries/`).
 
-### 8.1 Pre-Generation (Chunky)
+Everything above was proven on a live 17-plugin Paper 26.3 SMP.
 
-Pre-generate chunks to prevent lag from on-demand generation:
+## Verification checklist
+1. Process up with the right Java: `ps -o args= -p $(pgrep -x java)` shows the JDK 25 path.
+2. `logs/latest.log` has `Done (`, with no `ERROR` during plugin enable.
+3. Port open: `ss -tlnp | grep 25565`. From outside: a real client or `mcstatus <host> status`. Voice (UDP): `ss -ulnp | grep 24454`,
+   then `scripts/svcping.py` from outside (§7).
+4. `/spark tps` ≈ 20 and MSPT < 50 with players on.
+5. A backup ran **and** a test restore booted.
+6. systemd unit enabled and restarts on crash (`systemctl status`).
 
-```
-chunky world world
-chunky shape circle
-chunky center 0 0
-chunky radius 5000
-chunky start
-chunky progress
-```
+## Maintaining this skill (refresh procedure)
+When asked to update or improve this skill, or when a new drop lands, re-verify instead of editing from memory:
+1. `mc.py versions` and `mc.py plugins <newVER> <slugs...>`. Rewrite §1 snapshot tables and the plugin-compat reference
+   (currently `references/plugin-compat-26.3.md`) from that output. Rename it to the new version; don't add a second one.
+2. Boot a throwaway server: `mc.py download paper <ver> $TMPDIR/mctest`, set `server-port`/`rcon.port` to spare ports,
+   and start it as a tracked background process (not `nohup ... &`). Confirm `Done (`, read the generated
+   `server.properties` for added or removed keys, and dump config defaults with
+   `scripts/config-defaults.py config/paper-world-defaults.yml <key or dotted.path...>` before quoting any default
+   (it exits non-zero when nothing matched, so a typo can't look like "no such option").
+3. Exercise the scripts against it: `mc.py rcon "list" "spark tps" "gamerule <rule>"` and `backup.sh` once with the
+   server live and once stopped. Then `mc.py rcon stop` and delete the scratch dir.
+4. Fix wrong sentences in place, and remove dead advice (obsolete flags/mods/APIs) instead of appending
+   "update:" notes. Mark anything you couldn't verify as unverified.
+5. Answering "what's the latest Minecraft version": trust the Mojang manifest (`mc.py versions`) over
+   search snippets. Fan wikis and blogs lag behind or mix up Java and Bedrock numbers.
 
-Best practices: Run before launch or during off-hours. 5000-10000 block radius for most servers. Use `chunky silent` to reduce console spam.
-
-### 8.2 Backup Strategy
-
-Create a backup script that:
-1. Sends `save-off` and `save-all` via mcrcon
-2. Creates a compressed tar.gz of the world directory
-3. Sends `save-on` to re-enable saves
-4. Rotates old backups (keep last 10-24)
-
-Schedule via cron: every 6 hours is a good default.
-
-### 8.3 Web Maps
-
-| Tool | Type | Server Impact | Notes |
-|------|------|--------------|-------|
-| **BlueMap** | 3D | Very Low | Recommended — modern, incremental |
-| **Dynmap** | 2D/3D | Medium-High | Mature, many addons |
-| **SquareMap** | 2D | Very Low | Lightweight |
-
-### 8.4 Custom Terrain
-
-| Tool | Type | Notes |
-|------|------|-------|
-| **Terra** | Engine | YAML-configured biomes, structures |
-| **Iris** | Engine | Scriptable terrain generation |
-| **Biome Bundle** | Preset | 400+ pre-built biomes (uses OTG) |
-
----
-
-## 9. Monitoring & Troubleshooting
-
-### 9.1 Spark Profiler Commands
-
-| Command | What it does |
-|---------|-------------|
-| `/spark tps` | Current TPS and MSPT |
-| `/spark profiler start --timeout 30` | CPU flame graph |
-| `/spark heapsummary` | Memory breakdown |
-| `/spark entityreport` | Entity count by chunk |
-| `/spark healthreport` | Overall health |
-| `/spark tickmonitor` | Per-tick breakdown |
-
-**Reading flame graphs:** Wide bars = time-consuming functions. Look for unexpected wide bars in entity processing, chunk loading, or plugin namespaces.
-
-### 9.2 Common TPS Drop Causes
-
-| Symptom | Likely Cause | Fix |
-|---------|-------------|-----|
-| TPS drops near areas | Entity/chunk overload | `/spark entityreport`, reduce entities |
-| Periodic drops every 5min | Auto-save | Adjust `max-auto-save-chunks-per-tick` |
-| Drops with many players | View distance | Lower `simulation-distance` |
-| Gradual degradation | Memory/GC pressure | Check GC logs, tune GC |
-| Redstone-related drops | Clock circuits | Paper's `optimize-explosions` |
-
-### 9.3 Log Analysis Patterns
-
-Key patterns to grep in `logs/latest.log`:
-- `Can't keep up` — TPS drops, server overloaded
-- `[ERROR]` — plugin errors
-- `disconnect` — connection issues
-- `OutOfMemoryError` — increase heap or fix leak
-
-### 9.4 Memory Leak Detection
-
-Add JVM flags: `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/path/to/dumps/`
-
-Common leak sources: force-loaded chunks, entity tracking in plugins, hologram plugins, WorldEdit/FAWE large operations.
-
-### 9.5 Corrupted Chunk Recovery
-
-1. Find chunk coords from crash log (block_x / 16, block_z / 16)
-2. Use MCA Selector (github.com/Toolbox4Minecraft/mcaselector) to inspect/delete the corrupt chunk
-3. Or restore from backup
-
-**Prevention:** Never kill -9 the server. Always use `stop` command. Use UPS for power protection.
-
----
-
-## 10. Hardware Requirements
-
-| Players | CPU | RAM | Storage | Notes |
-|---------|-----|-----|---------|-------|
-| 2-5 | 2 cores, 3GHz+ | 4GB | SSD 20GB | Home server |
-| 10-20 | 4 cores, 3.5GHz+ | 8GB | SSD 50GB | Small community |
-| 30-50 | 6+ cores, 4GHz+ | 16GB | NVMe 100GB | Medium community |
-| 50-100 | 8+ cores, 4.5GHz+ | 32GB | NVMe 200GB | Consider Folia |
-| 100+ | High clock, 8+ cores | 32-64GB | NVMe 500GB+ | Use Folia + Velocity |
-
-**Key facts:**
-- Single-thread CPU performance matters most — MC's main thread is the bottleneck
-- SSD is mandatory — NVMe preferred, HDD causes TPS drops
-- RAM beyond 16GB has diminishing returns
-- Network: ~1-2 Mbps per player at 20 TPS
-
----
-
-## 11. Cheat Sheets
-
-### View Distance vs Simulation Distance
-
-```
-view-distance       → How far players SEE (rendered chunks)
-simulation-distance  → How far the server SIMULATES (entities, redstone)
-
-Strategy: view HIGH (visuals), simulation LOW (performance)
-
-Low-end (2-4GB):   view=8,  sim=6
-Mid-range (4-8GB): view=10, sim=8
-High-end (16GB+):  view=16, sim=10
-```
-
-### Entity Activation Range
-
-Entities outside these ranges don't tick AI (still visible):
-- `animals: 24` — reduce for perf
-- `monsters: 32` — need for combat
-- `misc: 8` — items, XP orbs
-- `villagers: 24` — don't go below 16
-
-### Modded vs Plugin
-
-| | Mods (Forge/Fabric/NeoForge) | Plugins (Paper/Spigot) |
-|-|------------------------------|----------------------|
-| New content | ✅ Blocks, items, mobs | ❌ API only |
-| Client required | Usually yes | No |
-| Performance | Lower | Higher |
-| Install | `mods/` folder | `plugins/` folder |
-| Best for | Content packs | Public SMP, networks |
-
----
-
-## Pitfalls
-
-1. **NEVER run as root** — create a dedicated `minecraft` user
-2. **`allow-flight=true` is REQUIRED for modded** — jetpacks/flying mounts kick players otherwise
-3. **Forge and Fabric are INCOMPATIBLE** — cannot mix
-4. **`-Xms` must equal `-Xmx`** — prevents heap resizing pauses
-5. **max-tick-time=180000+ for modded** — worldgen causes long ticks
-6. **First startup is SLOW** (several minutes for modded) — don't panic
-7. **"Can't keep up!" on first launch is normal** — settles after chunk gen
-8. **online-mode=false requires enforce-secure-profile=false**
-9. **Never kill -9** — always use `stop` to prevent world corruption
-10. **Paper's `update-pathfinding-on-block-update: false`** — massive perf boost, safe for most
-11. **Don't allocate >50% of system RAM** — MC needs OS file cache
-12. **NeoForge replaced Forge for MC 1.20.2+** — don't use old Forge for new versions
-13. **Hybrid servers (Magma, Arclight, Mohist) are unstable** — avoid in production
-14. **SRV records don't work on Bedrock Edition**
-
----
-
-## Verification Checklist
-
-After setup, verify:
-1. Server process running (`pgrep -fa java`)
-2. Port 25565 listening (`ss -tlnp | grep 25565`)
-3. Logs show "Done (Xs)!" — server ready
-4. Firewall allows 25565/tcp
-5. Client can connect via Multiplayer → Add Server
-6. TPS healthy: `/spark tps` → 20.0
-7. Backups present in backup directory
-
----
-
-## References
-
-- PaperMC: docs.papermc.io
-- Purpur: purpurmc.org/docs
-- Fabric: fabricmc.net/wiki
-- NeoForge: docs.neoforged.net
-- Velocity: velocitypowered.com/docs
-- Spark: spark.lucko.me
-- BlueMap: bluemap.bluecolored.de
-- Chunky: github.com/pop4959/Chunky
-- LuckPerms: luckperms.net
-- Docker MC: github.com/itzg/docker-minecraft-server
-- Modrinth API: docs.modrinth.com
-- CurseForge API: docs.curseforge.com
-- Aikar's Flags: docs.papermc.io/paper/aikars-flags
-- MCA Selector: github.com/Toolbox4Minecraft/mcaselector
-- PlayIt.gg: playit.gg
-- TCPShield: tcpshield.com
+## Skill files
+- `scripts/config-defaults.py`: dotted key paths + defaults from generated YAML configs (verify tuning advice)
+- `scripts/mc.py`: live versions, checksum-verified downloads, plugin compatibility lookup, stdlib RCON client (all tested 2026-11-01).
+  NeoForge versions are sorted numerically (its maven-metadata is in publish order across MC lines, so `<release>` can be an
+  older line), and Fill projects whose head is a -SNAPSHOT also report `newest_release` (what `download` picks).
+- `scripts/backup.sh`: hot/cold world backup with RCON save-off/flush, zstd/gzip, rotation (tested live on Paper 26.3)
+- `scripts/render_region.py`: isometric PNG render + block census of a box from 26.x region files (handles all palette encodings)
+- `scripts/svcping.py`: Simple Voice Chat UDP ping (stdlib, any OS); proves the voice port end to end (tested live, SVC 2.6.25)
+- `templates/external-port-probe.yml`: throwaway GitHub Actions workflow for an outside-the-LAN TCP + voice-port check
+- `references/api-endpoints.md`: every upstream API, response shapes, gotchas
+- `references/plugin-compat-26.3.md`: plugin support matrix for 26.3 (Modrinth/Hangar listing data)
+- `references/paper-1.21.11-plugin-matrix.md`: runtime-tested matrix for 1.21.11 (live SMP)
+- `references/upgrade-to-26x.md`: 1.21.x → 26.x upgrade playbook
+- `references/performance-tuning.md`: full annotated Paper/Spigot/Bukkit tuning
+- `references/ops-templates.md`: systemd unit, backup script, firewall rules
+- `references/dedicated-hosting.md`: choosing, pricing and verifying stock for a rented dedicated machine
+- `references/resource-world-setup.md`: boosted-ore mining world with weekly reset
